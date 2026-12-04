@@ -77,8 +77,10 @@ jobs:
       - run: node scripts/ci-environment.cjs
       - run: npm run db:migrate
       - run: npm run db:roles
-      # One worker: the real-database suites share one database.
-      - run: npx vitest run --maxWorkers=1 integration.test load.test
+      # One worker: the real-database suites share one database. --env-file puts the TEST_*_DATABASE_URL
+      # values in the environment, as scripts/test-db-local.cjs does: many suites read only process.env
+      # and skip themselves without them.
+      - run: node --env-file=.env.test node_modules/vitest/vitest.mjs run --maxWorkers=1 integration.test load.test
 
   e2e:
     name: browser tests (${{ matrix.shard }}/3)

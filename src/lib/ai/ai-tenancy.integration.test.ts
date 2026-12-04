@@ -300,20 +300,21 @@ describe.skipIf(!ownerUrl || !appUrl || !workerUrl)('phase 13 AI tenancy on Post
       const base = new Date(Date.now() - 10 * 86_400_000);
       const day = (offset: number) => new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate() + offset)).toISOString().slice(0, 10);
       const at = (time: string) => new Date(`${time.startsWith('+') ? day(1) : day(0)}T${time.replace('+', '')}:00Z`);
+      // A real provider (ai_usage_log_provider_check) and a model name no other test uses, to pick these rows out.
       const insert = (ctx: TenantContext, mode: string, total: number, created: string) => withTenant(ctx, (tx) => tx.$executeRaw`
         INSERT INTO ai_usage_log(account_id,mode,provider,model,prompt_tokens,completion_tokens,total_tokens,created_at)
-        VALUES(${ctx.accountId}::uuid,${mode},'grouptest','gpt-g',${total - 1},1,${total},${at(created)})`, getWorkerPrisma());
+        VALUES(${ctx.accountId}::uuid,${mode},'openai_compatible','grouptest-model',${total - 1},1,${total},${at(created)})`, getWorkerPrisma());
       await insert(workerA, 'auto_reply', 10, '23:30');
       await insert(workerA, 'auto_reply', 20, '23:40');
       await insert(workerA, 'draft', 5, '23:50');
       await insert(workerA, 'auto_reply', 7, '+00:10');
       await insert(ownerB, 'auto_reply', 1000, '23:30');
-      const mine = (rows: Awaited<ReturnType<typeof aiUsageGroups>>) => rows.filter((r) => r.provider === 'grouptest');
+      const mine = (rows: Awaited<ReturnType<typeof aiUsageGroups>>) => rows.filter((r) => r.model === 'grouptest-model');
       const since = new Date(`${day(-1)}T00:00:00Z`);
       expect(mine(await withTenant(adminA, (tx) => aiUsageGroups(tx, accountA, since, 'UTC')))).toEqual([
-        { day: day(0), mode: 'auto_reply', provider: 'grouptest', model: 'gpt-g', calls: 2, prompt_tokens: 28, completion_tokens: 2, total_tokens: 30 },
-        { day: day(0), mode: 'draft', provider: 'grouptest', model: 'gpt-g', calls: 1, prompt_tokens: 4, completion_tokens: 1, total_tokens: 5 },
-        { day: day(1), mode: 'auto_reply', provider: 'grouptest', model: 'gpt-g', calls: 1, prompt_tokens: 6, completion_tokens: 1, total_tokens: 7 },
+        { day: day(0), mode: 'auto_reply', provider: 'openai_compatible', model: 'grouptest-model', calls: 2, prompt_tokens: 28, completion_tokens: 2, total_tokens: 30 },
+        { day: day(0), mode: 'draft', provider: 'openai_compatible', model: 'grouptest-model', calls: 1, prompt_tokens: 4, completion_tokens: 1, total_tokens: 5 },
+        { day: day(1), mode: 'auto_reply', provider: 'openai_compatible', model: 'grouptest-model', calls: 1, prompt_tokens: 6, completion_tokens: 1, total_tokens: 7 },
       ]);
       // Days follow the requested zone: 23:30 UTC is already the next day in Kolkata (UTC+5:30).
       const kolkata = mine(await withTenant(adminA, (tx) => aiUsageGroups(tx, accountA, since, 'Asia/Kolkata')));

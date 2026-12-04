@@ -54,7 +54,8 @@ const viewerA: TenantContext = { accountId: accountA, userId: viewerUser, role: 
 const ownerB: TenantContext = { accountId: accountB, userId: ownerUserB, role: 'owner' };
 
 const hoursFromNow = (n: number) => new Date(Date.now() + n * 3_600_000);
-const digits = () => `${Date.now()}${Math.floor(Math.random() * 1e6)}`.slice(0, 18);
+// Ten digits: '+1555' and these stay within E.164's 15, so the worker can resolve a send target.
+const digits = () => String(Math.floor(Math.random() * 1e10)).padStart(10, '0');
 const code = (p: Promise<unknown>) => p.then(() => null, (e: { code?: string; meta?: { code?: string } }) => e.code ?? e.meta?.code ?? 'error');
 
 let owner: pg.Client;

@@ -265,6 +265,10 @@ export const OWN_ROW_REFUSALS: Record<string, { status: number; reason: string }
     status: 404,
     reason: 'the fixture order has no edit, so an unknown edit id is not found for its own workspace too; the owner path (and another workspace refused) is in order-edits.integration.test.ts',
   },
+  'POST commerce/orders/[id]/shipment/pickup': {
+    status: 404,
+    reason: 'the fixture order has no shipment, so there is no pickup to request for its own workspace either; the pickup path is in shipments.integration.test.ts',
+  },
 };
 
 /** Dynamic routes outside tenant-session id semantics, with the reason. */

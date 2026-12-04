@@ -216,14 +216,16 @@ describe.skipIf(!ownerUrl || !appUrl || !workerUrl)('Instagram Phase 3 schema on
       await expect(insert(agentA, { extra: { reason_code: 'window_closed' } })).rejects.toThrow(/permission denied/);
       await expect(insert(agentA, { content: '   ' })).rejects.toThrow(/check/);
       await expect(insert(agentA, { content: 'x'.repeat(4097) })).rejects.toThrow(/check/);
-      await expect(insert(agentA, { channel: 'sms' })).rejects.toThrow(/check/);
+      // BEFORE INSERT triggers run before CHECK constraints: an unknown channel never matches the conversation's.
+      await expect(insert(agentA, { channel: 'sms' })).rejects.toThrow(/scheduled_reply_channel_mismatch/);
       await expect(insert(agentA, { at: days(31) })).rejects.toThrow(/check/);
       // Instagram: the 7-day Human Agent ceiling.
       await expect(insert(agentA, { channel: 'instagram', conv: ids.convA2, at: days(8) })).rejects.toThrow(/check/);
       // The channel is the conversation's: neither side can claim the other's cap.
       await expect(insert(agentA, { channel: 'whatsapp', conv: ids.convA2, at: days(20) })).rejects.toThrow(/scheduled_reply_channel_mismatch/);
       await expect(insert(agentA, { channel: 'instagram', at: hours(3) })).rejects.toThrow(/scheduled_reply_channel_mismatch/);
-      await expect(insert(agentA, { conv: ids.convB })).rejects.toThrow(/foreign key/);
+      // Another workspace's conversation: the channel guard finds no such conversation here, before the foreign key is checked.
+      await expect(insert(agentA, { conv: ids.convB })).rejects.toThrow(/scheduled_reply_channel_mismatch/);
     });
 
     it('lets members read their workspace’s scheduled replies and nobody else’s', async () => {
@@ -243,7 +245,7 @@ describe.skipIf(!ownerUrl || !appUrl || !workerUrl)('Instagram Phase 3 schema on
       await expect(withTenant(agentA, (tx) => tx.$executeRaw`UPDATE scheduled_replies SET attempts=5 WHERE id=${reply.a}::uuid`)).rejects.toThrow(/permission denied/);
       await expect(withTenant(agentA, (tx) => tx.$executeRaw`UPDATE scheduled_replies SET channel='instagram' WHERE id=${reply.a}::uuid`)).rejects.toThrow(/permission denied/);
       await expect(withTenant(agentA, (tx) => tx.$executeRaw`UPDATE scheduled_replies SET status='sending' WHERE id=${reply.a}::uuid`)).rejects.toThrow(/row-level security|check constraint/);
-      await expect(withTenant(agentA, (tx) => tx.$executeRaw`UPDATE scheduled_replies SET status='sent' WHERE id=${reply.a}::uuid`)).rejects.toThrow(/row-level security|check constraint/);
+      await expect(withTenant(agentA, (tx) => tx.$executeRaw`UPDATE scheduled_replies SET status='sent' WHERE id=${reply.a}::uuid`)).rejects.toThrow(/row-level security|check constraint|scheduled_reply_status_transition/);
       await expect(withTenant(agentA, (tx) => tx.$executeRaw`DELETE FROM scheduled_replies WHERE id=${reply.a}::uuid`)).rejects.toThrow(/permission denied/);
       expect(await withTenant(adminA, (tx) => tx.$executeRaw`UPDATE scheduled_replies SET status='cancelled' WHERE id=${reply.ig}::uuid`)).toBe(1);
       // Once cancelled it is no longer pending, so nobody changes it again.
@@ -276,7 +278,7 @@ describe.skipIf(!ownerUrl || !appUrl || !workerUrl)('Instagram Phase 3 schema on
     });
 
     it('keeps an ambiguous send for reconciliation: unknown ends only as sent or failed', async () => {
-      const id = await insert(agentA, { conv: ids.convA2 });
+      const id = await insert(agentA, { conv: ids.convA2, channel: 'instagram' });
       expect(await asWorker(workerA, (tx) => tx.$executeRaw`UPDATE scheduled_replies SET status='sending', claimed_at=now(), attempts=1 WHERE id=${id}::uuid`)).toBe(1);
       expect(await asWorker(workerA, (tx) => tx.$executeRaw`UPDATE scheduled_replies SET status='unknown', reason_code='send_failed' WHERE id=${id}::uuid`)).toBe(1);
       for (const bad of ['pending', 'sending', 'cancelled', 'skipped'])
